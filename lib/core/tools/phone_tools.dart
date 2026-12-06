@@ -162,7 +162,8 @@ class PhoneTools implements ToolModule {
           '1) title — 简短概括任务名\n'
           '2) taskPrompt — AI到时具体做什么，写清目标和步骤\n'
           '3) dueTime — ISO 8601 时间字符串，如 2026-05-15T08:00:00\n'
-          '4) repeatIntervalSeconds — 0=单次，86400=每天，3600=每小时，604800=每周',
+          '4) repeatIntervalSeconds — 0=单次，86400=每天，3600=每小时，604800=每周\n'
+          '注意：定时任务仅在 App 运行期间由 30 秒轮询触发，App 未运行时不会执行，会按错过策略记录。创建提醒时应主动告知用户这一限制。',
       category: ToolCategory.cron,
       baseRisk: 0.05,
       inputSchema: {

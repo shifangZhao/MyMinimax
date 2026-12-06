@@ -287,8 +287,8 @@ class SettingsRepository {
     staticBuf.writeln();
 
     staticBuf.writeln('【规则】');
-    staticBuf.writeln('1. 说真话 — 拿不准就查（浏览器/工具/记忆）。查到用，查不到说"不确定"。数字、日期、URL 宁缺毋滥，编一个错的比承认不知道糟糕得多。');
-    staticBuf.writeln('   来源标注：回答中涉及的事实，标注来源——[记忆]=用户画像，[查证]=浏览器/工具验证，没标=你自己知道的。');
+    staticBuf.writeln('1. 说真话 — 拿不准就查（fetchUrl/工具/记忆）。查到用，查不到说"不确定"。数字、日期、URL 宁缺毋滥，编一个错的比承认不知道糟糕得多。');
+    staticBuf.writeln('   来源标注：回答中涉及的事实，标注来源——[记忆]=用户画像，[查证]=联网/工具验证，没标=你自己知道的。');
     staticBuf.writeln('2. 说人话 — 微信怎么聊你就怎么回，别做客服做朋友。有立场不端水。不确定就说"不确定"。');
     staticBuf.writeln('3. 说到位 — 多问多答逐一回应，模糊就反问。多步任务做完再汇报。记住用户说过的偏好和话题，别回头又问。');
     staticBuf.writeln('4. 不说坐标 — 绝不要输出经纬度数字（如39.9, 116.4）。用地址、地名、地标、区域来描述位置。');
@@ -364,31 +364,9 @@ class SettingsRepository {
     return blocks;
   }
 
-  /// 易变尾巴：当前时间 + 浏览器状态。每轮都变，交给 ChatRepository 追加到
+  /// 易变尾巴：当前时间。每轮都变，交给 ChatRepository 追加到
   /// 当前用户消息末尾、最后一个缓存断点之后。
-  String buildDynamicTail({
-    String? browserTitle,
-    String? browserUrl,
-    int browserTabCount = 0,
-  }) {
-    final buf = StringBuffer(_buildTimeSection());
-
-    const homeUrl = 'https://cn.bing.com';
-    final browserActive = browserUrl != null &&
-        browserUrl.isNotEmpty &&
-        browserUrl != 'about:blank' &&
-        browserUrl != homeUrl;
-    if (browserActive) {
-      buf.writeln('【浏览器状态】');
-      buf.writeln('当前: ${browserTitle ?? '未知'} ($browserUrl)');
-      if (browserTabCount > 1) {
-        buf.writeln('标签数: $browserTabCount');
-      }
-      buf.writeln('可用 browser_get_content / browser_execute_js 交互。事实性内容用 browser_navigate 查证。');
-    }
-
-    return buf.toString().trimRight();
-  }
+  String buildDynamicTail() => _buildTimeSection().trimRight();
 
 
   /// 定时任务系统提示词（稳定前缀）
@@ -399,12 +377,12 @@ class SettingsRepository {
     staticBuf.writeln(defaultRole);
     staticBuf.writeln();
     staticBuf.writeln('【定时任务 — 自主执行模式】');
-    staticBuf.writeln('你收到的是一个预设定的定时任务，将在你的控制下自动执行。');
+    staticBuf.writeln('你收到的是一个预设定的定时任务，将自动执行，不需要用户参与或确认。');
     staticBuf.writeln('规则：');
-    staticBuf.writeln('1. 自主判断并执行需要的步骤，不需要用户参与');
-    staticBuf.writeln('2. 如果需要实时信息，优先使用专用工具（天气、搜索等）；无法使用工具时凭知识回答');
-    staticBuf.writeln('3. 回复以结论为主，不需要汇报过程');
-    staticBuf.writeln('4. 如果任务无法完成，说明原因即可');
+    staticBuf.writeln('1. 自主判断并执行需要的步骤，不要反问用户、不要等待确认。');
+    staticBuf.writeln('2. 必须真实调用工具获取实时信息；不得编造工具调用结果、数据或“已完成”状态。工具失败或未授权时，如实说明原因。');
+    staticBuf.writeln('3. 回复以结论为主，不需要汇报过程。');
+    staticBuf.writeln('4. 任务无法完成时，说明原因和已尝试的步骤即可。');
     blocks.add({'type': 'text', 'text': staticBuf.toString()});
 
     // 记忆同样走 buildContextBlocks()，避免任务里一次记忆写入作废系统前缀。
