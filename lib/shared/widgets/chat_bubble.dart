@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../utils/image_base64.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/app.dart';
@@ -17,7 +18,15 @@ import '../utils/code_highlighter.dart';
 
 /// Emoji font family name — loaded once via google_fonts, then cached on device
 String? _emojiFamily;
-String _getEmojiFamily() {
+
+/// GFM 默认把单个 `~` 也解析成删除线，温度/数量区间（如 10~17℃）会被误划。
+/// 这里沿用 GitHub 风味语法，但移除删除线解析。
+final md.ExtensionSet _markdownExtensions = md.ExtensionSet(
+  md.ExtensionSet.gitHubFlavored.blockSyntaxes,
+  md.ExtensionSet.gitHubFlavored.inlineSyntaxes
+      .where((s) => s is! md.StrikethroughSyntax)
+      .toList(growable: false),
+);String _getEmojiFamily() {
   if (_emojiFamily != null) return _emojiFamily!;
   try {
     _emojiFamily = GoogleFonts.notoColorEmoji().fontFamily;
@@ -1459,6 +1468,7 @@ class _MathAwareMarkdown extends StatelessWidget {
       selectable: selectable,
       shrinkWrap: true,
       fitContent: true,
+      extensionSet: _markdownExtensions,
       styleSheet: _buildStyleSheet(isDark),
       imageBuilder: (uri, title, alt) {
         return _MathAwareMarkdown._buildNetworkImage(uri, alt: alt);
@@ -1827,6 +1837,7 @@ class _MathAwareMarkdown extends StatelessWidget {
       selectable: selectable,
       shrinkWrap: true,
       fitContent: true,
+      extensionSet: _markdownExtensions,
       styleSheet: _buildStyleSheet(isDark),
       imageBuilder: (uri, title, alt) {
         return _MathAwareMarkdown._buildNetworkImage(uri, alt: alt);
@@ -2249,6 +2260,7 @@ class _FreeSelectableMarkdown extends StatelessWidget {
           selectable: selectable,
           shrinkWrap: true,
           fitContent: true,
+          extensionSet: _markdownExtensions,
           styleSheet: _buildStyleSheet(isDark),
           imageBuilder: (uri, title, alt) {
             return _FreeSelectableMarkdown._buildNetworkImage(uri, alt: alt);
@@ -2512,6 +2524,7 @@ class _ProcessedMarkdownState extends State<_ProcessedMarkdown> {
       selectable: true,
       shrinkWrap: true,
       fitContent: true,
+      extensionSet: _markdownExtensions,
       styleSheet: _buildStyleSheet(),
       imageBuilder: (uri, title, alt) {
         return _FreeSelectableMarkdown._buildNetworkImage(uri, alt: alt);

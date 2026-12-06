@@ -155,6 +155,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
   final _scrollController = ScrollController();
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _userTappedInput = false;
+  /// 上一次的键盘高度，用于判断键盘是弹起还是收起。
+  double _lastKeyboardInset = 0;
   List<ChatConversation> _conversations = [];
   String? _currentConversationId;
   StreamSubscription<TaskEvent>? _taskEventSub;
@@ -523,6 +525,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _checkSettingsChanged();
       _checkPendingToolState();
     }
+  }
+
+  @override
+  void didChangeMetrics() {
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    final inset = views.isEmpty ? 0.0 : views.first.viewInsets.bottom;
+    final opening = inset > _lastKeyboardInset + 1;
+    _lastKeyboardInset = inset;
+    // 键盘弹起会让消息列表可视区变矮。若用户原本停在底部，补一次滚底，
+    // 否则最新消息会滑到输入框和键盘下面，看起来像被遮住。
+    if (opening && !_userScrolledAway) _scrollToBottom();
   }
 
   Future<void> _checkSettingsChanged() async {
