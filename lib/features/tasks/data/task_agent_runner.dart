@@ -9,6 +9,7 @@ import '../../chat/data/chat_repository.dart';
 import '../../chat/data/context_builder.dart';
 import '../../chat/domain/chat_message.dart';
 import '../../settings/data/settings_repository.dart';
+import '../../scripts/data/python_script_service.dart';
 import '../../tools/data/tool_executor.dart';
 import '../../tools/domain/tool.dart';
 import '../domain/task.dart';
@@ -30,6 +31,18 @@ class TaskAgentRunner {
   final DatabaseHelper _db;
 
   Future<TaskExecutionResult> execute(Task task, TaskRun run) async {
+    // 脚本定时任务不经过模型：直接跑 Python，避免每次定时都消耗一次 LLM 调用。
+    final scriptId = PythonScriptService.scriptIdFromDescription(task.description);
+    if (scriptId != null) {
+      final result = await PythonScriptService.instance.runScheduled(scriptId);
+      final summary = result.output.trim();
+      return TaskExecutionResult(
+        success: result.success,
+        summary: summary.length > 2000 ? summary.substring(0, 2000) : summary,
+        error: result.error,
+      );
+    }
+
     final settings = SettingsRepository();
     final connection = await settings.getActiveConnection();
     if (connection.apiKey.trim().isEmpty) {

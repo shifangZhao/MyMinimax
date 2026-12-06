@@ -46,6 +46,7 @@ class ToolStep {
     this.status = ToolStepStatus.running,
     this.output,
     this.durationMs,
+    this.data,
   });
 
   final String callId;
@@ -64,6 +65,9 @@ class ToolStep {
 
   final int? durationMs;
 
+  /// 结构化附加数据（如 Python 产物本地预览路径），JSON 字符串。
+  final String? data;
+
   bool get isRunning => status == ToolStepStatus.running;
   bool get isError =>
       status == ToolStepStatus.error || status == ToolStepStatus.denied;
@@ -75,6 +79,7 @@ class ToolStep {
     ToolStepStatus? status,
     String? output,
     int? durationMs,
+    String? data,
   }) =>
       ToolStep(
         callId: callId,
@@ -84,6 +89,7 @@ class ToolStep {
         status: status ?? this.status,
         output: output ?? this.output,
         durationMs: durationMs ?? this.durationMs,
+        data: data ?? this.data,
       );
 
   Map<String, dynamic> toJson() => {
@@ -94,6 +100,7 @@ class ToolStep {
         's': status.name,
         if (output != null) 'o': output,
         if (durationMs != null) 'd': durationMs,
+        if (data != null) 'x': data,
       };
 
   factory ToolStep.fromJson(Map<String, dynamic> json) => ToolStep(
@@ -104,6 +111,7 @@ class ToolStep {
         status: toolStepStatusFromName(json['s'] as String?),
         output: json['o'] as String?,
         durationMs: json['d'] as int?,
+        data: json['x'] as String?,
       );
 
   /// 从执行结果构造终态步骤。
@@ -123,6 +131,7 @@ class ToolStep {
         output: _truncate(
             result.success ? result.output : (result.error ?? result.output)),
         durationMs: result.durationMs,
+        data: result.data,
       );
 
   static ToolStepStatus _statusOf(ToolResult result) {

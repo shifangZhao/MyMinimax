@@ -18,6 +18,7 @@ import '../../../core/tools/tool_registry.dart';
 import '../../../shared/utils/cache_cleaner.dart';
 import '../../chat/presentation/chat_page.dart';
 import '../../memory/presentation/memory_page.dart';
+import '../../scripts/presentation/python_scripts_page.dart';
 import '../data/settings_repository.dart';
 import 'docs_list.dart';
 import 'settings_dialogs.dart';
@@ -478,6 +479,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       subtitle: '查看和管理 AI 学到的偏好与习惯',
                       chevron: true,
                       onTap: () => _open(const MemoryPage()),
+                    ),
+                    SettingsTile(
+                      icon: Icons.terminal_rounded,
+                      iconColor: const Color(0xFF6366F1),
+                      title: 'Python 脚本',
+                      subtitle: '保存常用脚本，随时或定时运行',
+                      chevron: true,
+                      onTap: () => _open(const PythonScriptsPage()),
                     ),
                   ]),
 

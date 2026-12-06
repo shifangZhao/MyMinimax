@@ -57,7 +57,7 @@ class PythonRuntimeHandler(private val context: Context) {
             "run" -> {
                 val code = call.argument<String>("code") ?: ""
                 val workdir = call.argument<String>("workdir") ?: ""
-                val timeoutMs = (call.argument<Int>("timeoutMs") ?: 30000).toLong()
+                val timeoutMs = (call.argument<Int>("timeoutMs") ?: 60000).toLong()
                 if (code.isEmpty() || workdir.isEmpty()) {
                     result.error("bad_args", "code 和 workdir 不能为空", null)
                     return

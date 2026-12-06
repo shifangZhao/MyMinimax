@@ -855,8 +855,10 @@ class _CoreTools implements ToolModule {
           name: 'python_run',
           description: '一次性执行一段 Python 3 代码（等价 `python -c`，内嵌 CPython 非模拟）。'
               '可用标准库 + requests + beautifulsoup4；不能 pip install，没有 numpy/pandas。'
-              '代码工作目录是临时沙箱，看不到工作区其他文件——要用的文件通过 files 参数带进去；'
-              '产物写回工作区 outputDir。超时默认 30 秒、最大 300 秒。'
+              '执行前会把工作区镜像到沙箱（跳过 .git、单文件 >20MB、单目录 >500 文件），'
+              '代码里可直接用相对路径读写工作区文件；files 仅用于额外指定未同步的大文件。'
+              '新增/修改的文件执行后回写工作区，删除不回写。'
+              '超时默认 60 秒、最大 300 秒；输出超过 200KB 会截断并标记。'
               '要保留变量、连续多步执行，请改用 python_session（action=start 开会话，再 action=exec）。',
           category: ToolCategory.file,
           baseRisk: 0.45,
@@ -872,15 +874,15 @@ class _CoreTools implements ToolModule {
               'files': {
                 'type': 'array',
                 'items': {'type': 'string'},
-                'description': '需要带进沙箱的工作区文件（相对路径），放进沙箱的同名路径下',
+                'description': '可选：额外带进沙箱的工作区文件（相对路径）。工作区已镜像，通常不需要。',
               },
               'outputDir': {
                 'type': 'string',
-                'description': '产物写回工作区的目录，默认 python_out',
+                'description': '可选：把新产物统一放进该目录；留空则按原相对路径写回工作区。',
               },
               'timeoutMs': {
                 'type': 'integer',
-                'description': '超时毫秒数，默认 30000，最大 300000',
+                'description': '超时毫秒数，默认 60000，最大 300000',
               },
             },
             'required': ['code'],
@@ -889,9 +891,9 @@ class _CoreTools implements ToolModule {
         ToolDefinition(
           name: 'python_session',
           description: '持久 Python 会话（等价在电脑上开一个终端），通过 action 切换操作：'
-              'start 开会话并返回 session id；exec 在该会话里执行代码（变量/导入/cwd 延续）；'
-              'status 拉增量输出（offset 续拉，waitMs>0 会等命令结束，最多 30 秒）；'
-              'stop 等价 Ctrl-C；list 列出所有会话；close 关闭会话释放资源。'
+              'start 开会话并镜像工作区；exec 在该会话里执行代码（变量/导入/cwd 延续），'
+              '结束后增量回写文件；status 拉增量输出（offset 续拉，waitMs>0 会等命令结束，最多 30 秒）；'
+              'stop 等价 Ctrl-C；list 列出所有会话；close 做最终同步并关闭会话释放资源。'
               '长时间任务用它，不要用 python_run；exec 超时未结束会返回 running，'
               '之后用一次 status 等结果，不要连环轮询。',
           category: ToolCategory.file,

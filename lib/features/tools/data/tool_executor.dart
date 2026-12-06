@@ -21,6 +21,7 @@ import '../../../shared/state/file_change_notifier.dart';
 import '../../../core/browser_min/render_service.dart';
 import '../../../core/saf/saf_client.dart';
 import '../../../core/python/python_runtime.dart';
+import '../../../core/python/workspace_mirror.dart';
 import '../../../core/tools/tool_registry.dart';
 import '../../../core/tools/tool_activation_store.dart';
 import '../../../core/tools/command_guard.dart';
@@ -68,6 +69,14 @@ class _WorkspaceInfo {
   bool get isConfigured => useSaf && safUri != null && safUri!.isNotEmpty;
 }
 
+/// 一个持久 Python 会话的本地镜像状态。
+class _PySessionState {
+  const _PySessionState({required this.workdir, required this.mirror});
+
+  final Directory workdir;
+  final WorkspaceMirror mirror;
+}
+
 class ToolExecutor {
 
   ToolExecutor({
@@ -92,6 +101,12 @@ class ToolExecutor {
   /// 构建 [_auxLlmClient] 时的连接配置快照；切换 API 预设后据此重建。
   String? _auxLlmConfigKey;
   AmapClient? _amapClient;
+
+  /// 持久 Python 会话 → 工作目录与镜像状态（用于 exec/status/close 时回写）。
+  ///
+  /// 每次工具调用都会新建 ToolExecutor，因此这里必须是静态的；否则
+  /// python_session 跨调用拿不到镜像状态，exec 后无法回写工作区。
+  static final Map<String, _PySessionState> _pySessions = <String, _PySessionState>{};
 
   /// 地图截图回调：MapPage 注册，ToolExecutor 等待结果。返回截图路径。
   static String? Function(String?)? onScreenshotComplete;
@@ -217,6 +232,8 @@ class ToolExecutor {
       case 'generatePptx':
       case 'generatePdf':
       case 'document_patch':
+      case 'python_run':
+      case 'python_session':
       case 'task_set':
       case 'task_delete':
       case 'calendar_create':
@@ -339,7 +356,7 @@ class ToolExecutor {
         case 'python_run':
           return await _runPython(params, workspace);
         case 'python_session':
-          return await _pythonSession(params);
+          return await _pythonSession(params, workspace);
         case 'generateDocx':
           final content = params['content'] as String?;
           if (content == null) return ToolResult(toolName: toolName, success: false, output: '', error: _missingParamError(toolName));
@@ -845,7 +862,7 @@ class ToolExecutor {
       );
     }
     final timeoutMs = ((params['timeoutMs'] as num?)?.toInt() ?? 60000).clamp(1000, 300000);
-    var outputDir = ((params['outputDir'] as String?) ?? 'python_out').trim();
+    var outputDir = ((params['outputDir'] as String?) ?? '').trim();
     outputDir = outputDir.replaceAll('\\', '/');
     while (outputDir.startsWith('/')) {
       outputDir = outputDir.substring(1);
@@ -859,14 +876,26 @@ class ToolExecutor {
             .toList() ??
         const <String>[];
 
+    final startedAt = DateTime.now();
     final tmpRoot = await getTemporaryDirectory();
     final sandbox = Directory('${tmpRoot.path}/py_runs/${DateTime.now().millisecondsSinceEpoch}');
     await sandbox.create(recursive: true);
-    final carriedIn = <String>{};
+    final mirror = workspace.isConfigured
+        ? WorkspaceMirror(safUri: workspace.safUri!, safClient: _safClient)
+        : null;
+    final mirrorNotes = <String>[];
 
     try {
-      // 1. 输入文件搬进沙箱（拒绝越界路径）
-      if (workspace.isConfigured) {
+      // 1. 工作区镜像进沙箱（manifest 增量比对）
+      if (mirror != null) {
+        final stats = await mirror.syncIn(sandbox);
+        final desc = stats.describe();
+        if (desc.isNotEmpty) mirrorNotes.add('同步工作区：$desc');
+        mirrorNotes.addAll(stats.notes);
+      }
+
+      // 2. files 仅作额外补充：已镜像的文件直接跳过
+      if (mirror != null) {
         for (final rel in inputFiles) {
           final norm = _toRelativePath(rel);
           if (norm.contains('..')) {
@@ -875,12 +904,18 @@ class ToolExecutor {
               error: 'files 里不允许出现 .. 路径: $rel',
             );
           }
+          final target = File('${sandbox.path}/$norm');
+          if (target.existsSync()) continue;
           try {
-            final content = await _safClient.readFile(workspace.safUri!, norm);
-            final target = File('${sandbox.path}/$norm');
-            await target.create(recursive: true);
-            await target.writeAsString(content);
-            carriedIn.add(norm);
+            final bytes = await _safClient.readFileBytes(workspace.safUri!, norm);
+            if (bytes == null) {
+              return ToolResult(
+                toolName: 'python_run', success: false, output: '',
+                error: '读取输入文件失败: $rel（文件不存在或为空）',
+              );
+            }
+            await target.parent.create(recursive: true);
+            await target.writeAsBytes(bytes);
           } catch (e) {
             return ToolResult(
               toolName: 'python_run', success: false, output: '',
@@ -890,7 +925,7 @@ class ToolExecutor {
         }
       }
 
-      // 2. 跑
+      // 3. 跑
       PythonRunResult run;
       try {
         run = await PythonRuntime.run(
@@ -915,33 +950,64 @@ class ToolExecutor {
         );
       }
 
-      // 3. 产物搬回工作区
+      final elapsedMs = DateTime.now().difference(startedAt).inMilliseconds;
+
+      // 4. 新增/修改的文件增量回写工作区（删除不回写）
       final produced = <String>[];
-      if (workspace.isConfigured) {
-        final files = sandbox.listSync(recursive: true).whereType<File>().toList()
-          ..sort((a, b) => a.path.compareTo(b.path));
-        for (final f in files) {
-          if (produced.length >= 20) break;
-          if (!f.existsSync()) continue;
-          final rel = f.path.substring(sandbox.path.length + 1).replaceAll('\\', '/');
-          if (carriedIn.contains(rel) || rel.startsWith('__pycache__/')) continue;
-          final size = f.lengthSync();
-          if (size > 5 * 1024 * 1024) {
-            produced.add('$rel (跳过：${(size / 1024 / 1024).toStringAsFixed(1)}MB 超过 5MB 上限)');
-            continue;
-          }
-          final outRel = outputDir.isEmpty ? rel : '$outputDir/$rel';
-          try {
-            await _safClient.writeFileBytes(workspace.safUri!, outRel, f.readAsBytesSync());
-            produced.add('$outRel (${size}B)');
-          } catch (e) {
-            produced.add('$outRel (写回失败: $e)');
+      final artifactEntries = <Map<String, dynamic>>[];
+      if (mirror != null) {
+        final stats = await mirror.syncOut(sandbox, outputDir: outputDir);
+        produced.addAll(stats.uploadedPaths);
+        final desc = stats.describe();
+        if (desc.isNotEmpty) mirrorNotes.add('回写工作区：$desc');
+        mirrorNotes.addAll(stats.notes);
+
+        // 在应用缓存留一份小文件，供执行卡片预览（图片/CSV/文本）
+        if (stats.uploadedSources.isNotEmpty) {
+          await _cleanupPyArtifacts(tmpRoot);
+          final artifactRoot = Directory(
+              '${tmpRoot.path}/py_artifacts/${DateTime.now().millisecondsSinceEpoch}');
+          await artifactRoot.create(recursive: true);
+          for (var i = 0;
+              i < stats.uploadedSources.length && i < 20;
+              i++) {
+            final rel = stats.uploadedSources[i];
+            final display = i < stats.uploadedPaths.length
+                ? stats.uploadedPaths[i]
+                : rel;
+            final local = File('${sandbox.path}/$rel');
+            if (!local.existsSync()) continue;
+            final size = local.lengthSync();
+            var localPath = '';
+            if (size <= 5 * 1024 * 1024) {
+              try {
+                final target = File('${artifactRoot.path}/$rel');
+                await target.parent.create(recursive: true);
+                await target.writeAsBytes(local.readAsBytesSync());
+                localPath = target.path;
+              } catch (_) {}
+            }
+            artifactEntries.add({
+              'name': display,
+              'size': size,
+              'local': localPath,
+            });
           }
         }
       }
 
       final buf = StringBuffer();
-      buf.writeln('[python exit=${run.exitCode}${run.timedOut ? ' timeout' : ''}]');
+      buf.writeln('[python exit=${run.exitCode}${run.timedOut ? ' timeout' : ''}'
+          ' 用时 ${_formatElapsed(elapsedMs)}]');
+      if (mirrorNotes.isNotEmpty) {
+        buf.writeln('--- 工作区 ---');
+        for (final line in mirrorNotes.take(20)) {
+          buf.writeln(line);
+        }
+        if (mirrorNotes.length > 20) {
+          buf.writeln('...（另外 ${mirrorNotes.length - 20} 条镜像提示已省略）');
+        }
+      }
       if (run.stdout.trim().isNotEmpty) {
         buf.writeln('--- stdout ---');
         buf.writeln(run.stdout.trimRight());
@@ -955,8 +1021,11 @@ class ToolExecutor {
       }
       if (produced.isNotEmpty) {
         buf.writeln('--- 产物已写回 ---');
-        for (final line in produced) {
-          buf.writeln(line);
+        for (final rel in produced.take(50)) {
+          buf.writeln(rel);
+        }
+        if (produced.length > 50) {
+          buf.writeln('...（另外 ${produced.length - 50} 个文件已写回）');
         }
       }
       return ToolResult(
@@ -964,6 +1033,11 @@ class ToolExecutor {
         success: run.ok,
         output: _truncateOutput(buf.toString()),
         error: run.ok ? null : (run.timedOut ? '执行超时' : 'exitCode=${run.exitCode}'),
+        data: artifactEntries.isEmpty
+            ? null
+            : jsonEncode({'artifacts': artifactEntries}),
+        exitCode: run.exitCode,
+        durationMs: elapsedMs,
       );
     } finally {
       try {
@@ -972,16 +1046,36 @@ class ToolExecutor {
     }
   }
 
+  static String _formatElapsed(int ms) =>
+      ms < 1000 ? '${ms}ms' : '${(ms / 1000).toStringAsFixed(1)}s';
+
+  /// 清掉 3 天前的产物预览副本，避免缓存无限增长。
+  static Future<void> _cleanupPyArtifacts(Directory tmpRoot) async {
+    try {
+      final root = Directory('${tmpRoot.path}/py_artifacts');
+      if (!root.existsSync()) return;
+      final cutoff = DateTime.now().subtract(const Duration(days: 3));
+      for (final entry in root.listSync()) {
+        if (entry is! Directory) continue;
+        try {
+          if (entry.statSync().modified.isBefore(cutoff)) {
+            entry.deleteSync(recursive: true);
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   // ── Python 持久会话（像电脑上的终端）────────────────────────────────
 
   /// python_session 的唯一入口：按 action 分派到具体会话操作。
   /// 合并前的 6 个独立工具（start/exec/status/stop/list/close）对模型来说
   /// 名字高度相似、极易选错，统一成一个带 action 的工具。
-  Future<ToolResult> _pythonSession(Map<String, dynamic> params) async {
+  Future<ToolResult> _pythonSession(Map<String, dynamic> params, _WorkspaceInfo workspace) async {
     final action = (params['action'] as String?)?.trim().toLowerCase() ?? '';
     switch (action) {
       case 'start':
-        return _pythonStart(params);
+        return _pythonStart(params, workspace);
       case 'exec':
         return _pythonExec(params);
       case 'status':
@@ -1002,7 +1096,7 @@ class ToolExecutor {
     }
   }
 
-  Future<ToolResult> _pythonStart(Map<String, dynamic> params) async {
+  Future<ToolResult> _pythonStart(Map<String, dynamic> params, _WorkspaceInfo workspace) async {
     final name = (params['name'] as String?)?.trim();
     try {
       final info = await PythonRuntime.startSession(
@@ -1012,11 +1106,31 @@ class ToolExecutor {
       if (sid.isEmpty) {
         return const ToolResult(toolName: 'python_session', success: false, output: '', error: '会话创建失败');
       }
+      final workdirPath = (info['workdir'] ?? '').toString();
+      var mirrorLine = '';
+      if (workspace.isConfigured && workdirPath.isNotEmpty) {
+        final workdir = Directory(workdirPath);
+        final tmp = await getTemporaryDirectory();
+        final mirror = WorkspaceMirror(
+          safUri: workspace.safUri!,
+          safClient: _safClient,
+          stateFile: File('${tmp.path}/py_mirror/$sid.json'),
+        );
+        final stats = await mirror.syncIn(workdir);
+        _pySessions[sid] = _PySessionState(workdir: workdir, mirror: mirror);
+        final desc = stats.describe();
+        if (desc.isNotEmpty) mirrorLine = '\n工作区镜像：$desc';
+        if (stats.notes.isNotEmpty) {
+          mirrorLine += '\n${stats.notes.take(10).join('\n')}';
+        }
+      }
       return ToolResult(
         toolName: 'python_session',
         success: true,
         output: '已开会话 $sid（${info['name']}）\n'
-            '工作目录：${info['workdir']}\n'
+            '工作目录：$workdirPath\n'
+            '工作区已镜像，可直接用相对路径读写；新增/修改的文件会在执行结束后回写。'
+            '$mirrorLine\n'
             '变量和导入会在多次 exec 之间保留；action=close 关闭，action=list 查看所有会话。',
       );
     } on MissingPluginException {
@@ -1036,27 +1150,53 @@ class ToolExecutor {
     }
     final waitMs = ((params['waitMs'] as num?)?.toInt() ?? 10000).clamp(1000, 60000);
     final timeoutMs = ((params['timeoutMs'] as num?)?.toInt() ?? 0).clamp(0, 3600000);
+    final sessionState = _pySessions[session];
+    var mirrorLine = '';
     try {
+      // 每次 exec 前增量同步工作区（已有变量/文件不受影响）
+      if (sessionState != null) {
+        final inStats = await sessionState.mirror.syncIn(sessionState.workdir);
+        final desc = inStats.describe();
+        if (desc.isNotEmpty) mirrorLine += '\n同步工作区：$desc';
+      }
+      final startedAt = DateTime.now();
       final res = await PythonRuntime.execSession(
         session: session,
         code: code,
         waitMs: waitMs,
         timeoutMs: timeoutMs,
       );
+      final elapsedMs = DateTime.now().difference(startedAt).inMilliseconds;
       if (res['running'] == true) {
         return ToolResult(
           toolName: 'python_session',
           success: true,
           output: '[running] 命令还在跑（已等 ${waitMs}ms），后台继续。\n'
-              '会话：$session\n用 action=status 拉增量输出，或 action=stop 中断。',
+              '会话：$session\n用 action=status 拉增量输出，或 action=stop 中断。$mirrorLine',
+          durationMs: elapsedMs,
         );
+      }
+      if (sessionState != null) {
+        final outStats = await sessionState.mirror.syncOut(sessionState.workdir);
+        final desc = outStats.describe();
+        if (desc.isNotEmpty) mirrorLine += '\n回写工作区：$desc';
+        if (outStats.uploadedPaths.isNotEmpty) {
+          mirrorLine += '\n产物：${outStats.uploadedPaths.take(20).join('、')}';
+        }
+        if (outStats.notes.isNotEmpty) {
+          mirrorLine += '\n${outStats.notes.take(10).join('\n')}';
+        }
       }
       final buf = StringBuffer();
       final exitCode = (res['exitCode'] as num?)?.toInt() ?? 0;
       final timedOut = res['timedOut'] == true;
       final cancelled = res['cancelled'] == true;
       buf.writeln('[session=$session exit=$exitCode${timedOut ? ' timeout' : ''}'
-          '${cancelled ? ' cancelled' : ''}]');
+          '${cancelled ? ' cancelled' : ''} 用时 ${_formatElapsed(elapsedMs)}]');
+      if (mirrorLine.isNotEmpty) {
+        buf.writeln('--- 工作区 ---');
+        buf.writeln(mirrorLine.trimLeft());
+      }
       final stdout = (res['stdout'] ?? '').toString().trimRight();
       final stderr = (res['stderr'] ?? '').toString().trimRight();
       if (stdout.isNotEmpty) {
@@ -1073,6 +1213,8 @@ class ToolExecutor {
         success: ok,
         output: _truncateOutput(buf.toString()),
         error: ok ? null : (timedOut ? '执行超时' : (cancelled ? '已取消' : 'exitCode=$exitCode')),
+        exitCode: exitCode,
+        durationMs: elapsedMs,
       );
     } on MissingPluginException {
       return const ToolResult(toolName: 'python_session', success: false, output: '',
@@ -1103,6 +1245,21 @@ class ToolExecutor {
         buf.writeln('（暂无新增输出）');
       } else {
         buf.writeln(output.trimRight());
+      }
+      // 命令刚结束时做一次增量回写，避免用户必须再 close 才能拿到产物
+      final state = _pySessions[session];
+      if (res['running'] != true && state != null) {
+        final stats = await state.mirror.syncOut(state.workdir);
+        final desc = stats.describe();
+        if (desc.isNotEmpty) {
+          buf.writeln('--- 回写工作区 ---');
+          buf.writeln(desc);
+        }
+        if (stats.uploadedPaths.isNotEmpty) {
+          for (final path in stats.uploadedPaths.take(20)) {
+            buf.writeln(path);
+          }
+        }
       }
       return ToolResult(
         toolName: 'python_session',
@@ -1157,8 +1314,19 @@ class ToolExecutor {
       return const ToolResult(toolName: 'python_session', success: false, output: '', error: '需要 session');
     }
     try {
+      final state = _pySessions.remove(session);
+      String finalLine = '';
+      if (state != null) {
+        final stats = await state.mirror.syncOut(state.workdir);
+        final desc = stats.describe();
+        if (desc.isNotEmpty) finalLine = '\n最终回写：$desc';
+      }
       await PythonRuntime.closeSession(session);
-      return ToolResult(toolName: 'python_session', success: true, output: '会话 $session 已关闭');
+      return ToolResult(
+        toolName: 'python_session',
+        success: true,
+        output: '会话 $session 已关闭$finalLine',
+      );
     } catch (e) {
       return ToolResult(toolName: 'python_session', success: false, output: '', error: '关闭失败: $e');
     }

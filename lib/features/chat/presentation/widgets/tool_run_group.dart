@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme.dart';
@@ -297,8 +300,112 @@ class _ToolChip extends StatelessWidget {
               _sectionTitle(ctx, '结果'),
               _codeBlock(step.output!),
             ],
+            ..._artifactSection(ctx),
           ],
         ),
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> _artifacts(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final obj = jsonDecode(raw);
+      if (obj is Map && obj['artifacts'] is List) {
+        return (obj['artifacts'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  List<Widget> _artifactSection(BuildContext ctx) {
+    final artifacts = _artifacts(step.data);
+    if (artifacts.isEmpty) return const [];
+    return [
+      const SizedBox(height: 14),
+      _sectionTitle(ctx, '产物预览'),
+      for (final artifact in artifacts) _artifactTile(artifact),
+    ];
+  }
+
+  Widget _artifactTile(Map<String, dynamic> artifact) {
+    final name = artifact['name']?.toString() ?? '';
+    final local = artifact['local']?.toString() ?? '';
+    final size = (artifact['size'] as num?)?.toInt() ?? 0;
+    final ext = name.toLowerCase().split('.').last;
+    const imageExts = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'};
+    const textExts = {'txt', 'csv', 'tsv', 'md', 'json', 'log', 'py'};
+
+    Widget? preview;
+    final file = local.isEmpty ? null : File(local);
+    if (file != null && file.existsSync()) {
+      if (imageExts.contains(ext)) {
+        preview = ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Image.file(
+            file,
+            height: 180,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+          ),
+        );
+      } else if (textExts.contains(ext)) {
+        try {
+          if (file.lengthSync() <= 200 * 1024) {
+            final content = file.readAsStringSync();
+            preview = _codeBlock(
+              content.length > 4000 ? content.substring(0, 4000) : content,
+            );
+          }
+        } catch (_) {}
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.insert_drive_file_outlined,
+                  size: 14, color: PixelTheme.textMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFamily: 'monospace',
+                    color: PixelTheme.textMuted,
+                  ),
+                ),
+              ),
+              Text(
+                size < 1024
+                    ? '${size}B'
+                    : '${(size / 1024).toStringAsFixed(1)}KB',
+                style: const TextStyle(
+                    fontSize: 11, color: PixelTheme.textMuted),
+              ),
+            ],
+          ),
+          if (preview != null) ...[
+            const SizedBox(height: 6),
+            preview,
+          ] else ...[
+            const SizedBox(height: 4),
+            const Text(
+              '已写回工作区',
+              style: TextStyle(fontSize: 11.5, color: PixelTheme.textMuted),
+            ),
+          ],
+        ],
       ),
     );
   }

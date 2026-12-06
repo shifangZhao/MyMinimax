@@ -19,6 +19,25 @@ def _interrupt_main():
     _thread.interrupt_main()
 
 
+# 单次执行回传给 Kotlin/Dart 的输出上限。超过就截断并留下明确标记，
+# 避免一次 print 循环把 MethodChannel 和日志文件撑爆。
+_MAX_OUTPUT_BYTES = 200 * 1024
+
+
+def _truncate_output(text, keep="head"):
+    """按 UTF-8 字节截断输出；keep=tail 时保留末尾（traceback 更有用）。"""
+    raw = text.encode("utf-8", "replace")
+    if len(raw) <= _MAX_OUTPUT_BYTES:
+        return text
+    note = "\n...[输出已截断：仅保留%s 200KB，原 %d 字节]\n" % (
+        "前" if keep == "head" else "后",
+        len(raw),
+    )
+    kept = raw[:_MAX_OUTPUT_BYTES] if keep == "head" else raw[-_MAX_OUTPUT_BYTES:]
+    body = kept.decode("utf-8", "replace")
+    return (body + note) if keep == "head" else (note + body)
+
+
 # ── 持久会话（像电脑上开一个 Python 终端）──────────────────────────────
 # sid -> {"globals": dict, "workdir": str, "cancelled": bool}
 _sessions = {}
@@ -217,8 +236,8 @@ def session_exec(sid, code, log_path, timeout_s=0.0, command_id=0):
             except Exception:
                 pass
 
-    result["stdout"] = out.getvalue()
-    result["stderr"] = err.getvalue()
+    result["stdout"] = _truncate_output(out.getvalue(), "head")
+    result["stderr"] = _truncate_output(err.getvalue(), "tail")
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -279,6 +298,6 @@ def run(code, workdir, timeout_s=30):
             except Exception:
                 pass
 
-    result["stdout"] = out.getvalue()
-    result["stderr"] = err.getvalue()
+    result["stdout"] = _truncate_output(out.getvalue(), "head")
+    result["stderr"] = _truncate_output(err.getvalue(), "tail")
     return json.dumps(result, ensure_ascii=False)

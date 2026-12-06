@@ -45,6 +45,7 @@ class DocsList extends StatelessWidget {
       DocsItem('文件工具', '读/写/改/删/移动/追加/列目录/glob/grep/创建目录'),
       DocsItem('文件回溯', '消息回溯时自动回滚 AI 所做的文件变更'),
       DocsItem('文件树', '顶部文件夹图标浏览工作目录结构'),
+      DocsItem('Python 执行', '工作区自动镜像进沙箱，可直接相对路径读写，新增/修改文件执行后回写'),
     ]),
     DocsSection(icon: Icons.search, title: '信息检索', items: [
       DocsItem('联网搜索', 'multi-search 技能：多引擎交叉检索 + 去重验证'),
@@ -63,6 +64,7 @@ class DocsList extends StatelessWidget {
     DocsSection(icon: Icons.psychology, title: '智能体', items: [
       DocsItem('用户记忆', '自动学习偏好习惯，注入提示词。在设置中可查看和管理'),
       DocsItem('定时任务', '一次性/周期/倒计时，任务中心与对话创建，独立任务线程，仅在 App 运行中执行'),
+      DocsItem('Python 脚本库', '设置 → Python 脚本：保存常用代码，手动运行、运行历史、定时执行（仅 App 运行中）'),
       DocsItem('MCP 协议', 'JSON 模板一键配置，动态发现远程工具并注入对话'),
       DocsItem('技能系统', '兼容 Claude Code SKILL.md，意图匹配自动激活'),
       DocsItem('Hook 中间件', '8 个生命周期钩子 + 6 个内置安全处理器'),

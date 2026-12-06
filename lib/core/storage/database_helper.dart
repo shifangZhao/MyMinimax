@@ -20,7 +20,7 @@ class DatabaseHelper {
 
 return openDatabase(
       path,
-      version: 9,
+      version: 10,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -232,6 +232,43 @@ return openDatabase(
     ''');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_trend_rank_news ON trend_rank_history(news_item_id)');
 
+    // python_scripts — Python 脚本库
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS python_scripts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        code TEXT NOT NULL,
+        params_json TEXT NOT NULL DEFAULT '{}',
+        timeout_ms INTEGER NOT NULL DEFAULT 60000,
+        schedule_enabled INTEGER NOT NULL DEFAULT 0,
+        schedule_interval_seconds INTEGER NOT NULL DEFAULT 0,
+        schedule_due_at INTEGER,
+        schedule_task_id TEXT,
+        last_run_at INTEGER,
+        last_status TEXT,
+        last_output TEXT,
+        run_count INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS python_script_runs (
+        id TEXT PRIMARY KEY,
+        script_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'success',
+        output TEXT,
+        error TEXT,
+        exit_code INTEGER,
+        duration_ms INTEGER,
+        trigger TEXT NOT NULL DEFAULT 'manual',
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_py_script_runs_script ON python_script_runs(script_id)');
+
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -243,6 +280,44 @@ return openDatabase(
       await db.execute('DROP TABLE IF EXISTS notes');
       await db.execute('DROP TABLE IF EXISTS documents');
       await db.execute('DROP TABLE IF EXISTS memory_embeddings');
+    }
+    if (oldVersion < 10) {
+      // v9 → v10: Python 脚本库与运行历史
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS python_scripts (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          code TEXT NOT NULL,
+          params_json TEXT NOT NULL DEFAULT '{}',
+          timeout_ms INTEGER NOT NULL DEFAULT 60000,
+          schedule_enabled INTEGER NOT NULL DEFAULT 0,
+          schedule_interval_seconds INTEGER NOT NULL DEFAULT 0,
+          schedule_due_at INTEGER,
+          schedule_task_id TEXT,
+          last_run_at INTEGER,
+          last_status TEXT,
+          last_output TEXT,
+          run_count INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS python_script_runs (
+          id TEXT PRIMARY KEY,
+          script_id TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'success',
+          output TEXT,
+          error TEXT,
+          exit_code INTEGER,
+          duration_ms INTEGER,
+          trigger TEXT NOT NULL DEFAULT 'manual',
+          started_at INTEGER NOT NULL,
+          finished_at INTEGER
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_py_script_runs_script ON python_script_runs(script_id)');
     }
   }
 

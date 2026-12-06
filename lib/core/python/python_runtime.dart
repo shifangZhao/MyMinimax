@@ -54,7 +54,7 @@ class PythonRuntime {
   static Future<PythonRunResult> run({
     required String code,
     required String workdir,
-    int timeoutMs = 30000,
+    int timeoutMs = 60000,
   }) async {
     final raw = await _channel.invokeMethod<String>('run', {
       'code': code,

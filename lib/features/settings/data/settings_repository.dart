@@ -322,7 +322,7 @@ class SettingsRepository {
         'memory_change, memory_list, memory_search, memory_delete, city_policy_lookup, '
         'activate_tools, skill_load, skill_unload');
     staticBuf.writeln('以下组需 activate_tools 激活后才可调用（-前缀停止调用，[] 重置，同时最多 3 组）：');
-    staticBuf.writeln('- file: 文件读写/目录操作/文档生成/Python 沙箱');
+    staticBuf.writeln('- file: 文件读写/目录操作/文档生成/Python 执行（工作区自动镜像进沙箱）');
     staticBuf.writeln('- map: 地点搜索/路线规划/路况/行政区划');
     staticBuf.writeln('- phone: 通讯录/日历/提醒任务/短信/电话/定位/通知/截屏');
     staticBuf.writeln('- trend: 各平台实时热搜');
