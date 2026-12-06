@@ -49,7 +49,7 @@ flutter build apk --release
 
 ## 安装
 
-从 [Releases](https://github.com/shifangZhao/MyMinimax/releases) 下载最新 APK，允许“安装未知来源应用”后安装。
+从 [Releases](https://github.com/shifangZhao/PocketAgent/releases) 下载最新 APK，允许“安装未知来源应用”后安装。
 
 ## 数据
 
