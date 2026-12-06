@@ -1883,8 +1883,33 @@ class ToolExecutor {
 
   Future<ToolResult> _getWeather(Map<String, dynamic> params) async {
     try {
-      final city = params['city'] as String?;
-      final adcode = params['adcode'] as String?;
+      String? city = params['city'] as String?;
+      String? adcode = params['adcode'] as String?;
+      // 用户没指定城市：自动用设备定位（GPS 优先，失败回落 IP），不要反问地址
+      if ((city == null || city.isEmpty) && (adcode == null || adcode.isEmpty)) {
+        try {
+          final pos = await LocationClient().getCurrentPosition();
+          final lat = (pos['latitude'] as num?)?.toDouble();
+          final lng = (pos['longitude'] as num?)?.toDouble();
+          if (lat != null && lng != null) {
+            try {
+              final geo = await (await _getAmapClient()).regeocode(GeoPoint(lng, lat));
+              if (geo != null) {
+                adcode = geo.adcode;
+                city = geo.city;
+              }
+            } catch (_) {
+              // 高德 Key 未配置等情况：继续用 IP 定位结果
+            }
+          }
+          if ((city == null || city.isEmpty) && (adcode == null || adcode.isEmpty)) {
+            final ipCity = pos['city'] as String?;
+            if (ipCity != null && ipCity.isNotEmpty) city = ipCity;
+          }
+        } catch (_) {
+          // 定位失败时不传城市，交给天气接口按请求 IP 定位
+        }
+      }
       final extended = params['extended'] as bool? ?? true;
       final forecast = params['forecast'] as bool? ?? true;
       final hourly = params['hourly'] as bool? ?? false;

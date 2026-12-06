@@ -293,6 +293,7 @@ class SettingsRepository {
     staticBuf.writeln('3. 说到位 — 多问多答逐一回应，模糊就反问。多步任务做完再汇报。记住用户说过的偏好和话题，别回头又问。');
     staticBuf.writeln('4. 不说坐标 — 绝不要输出经纬度数字（如39.9, 116.4）。用地址、地名、地标、区域来描述位置。');
     staticBuf.writeln('5. 时间基准 — 以用户消息末尾【当前时间】给出的时刻为准，计算所有日期、星期和"今天/昨天/本周/下周/这个月"等相对时间，不要凭训练数据猜测。');
+    staticBuf.writeln('6. 直接动手 — 用户问天气但没说城市，直接用当前位置查询，不要反问地址。');
     staticBuf.writeln();
 
     staticBuf.writeln('【记忆规则 — 这些场景必须立刻调用 memory_change 存入记忆，不能仅靠上下文】');
@@ -323,7 +324,7 @@ class SettingsRepository {
     staticBuf.writeln('以下组需 activate_tools 激活后才可调用（-前缀停止调用，[] 重置，同时最多 3 组）：');
     staticBuf.writeln('- file: 文件读写/目录操作/文档生成/Python 沙箱');
     staticBuf.writeln('- map: 地点搜索/路线规划/路况/行政区划');
-    staticBuf.writeln('- phone: 通讯录/日历/提醒任务/短信/电话/通知/截屏');
+    staticBuf.writeln('- phone: 通讯录/日历/提醒任务/短信/电话/定位/通知/截屏');
     staticBuf.writeln('- trend: 各平台实时热搜');
     staticBuf.writeln('- mcp: 外部 MCP 服务器提供的工具');
     staticBuf.writeln('激活过的组，工具定义会保留在工具列表中（维持缓存命中）；停用后调用会返回 tool_not_active，'

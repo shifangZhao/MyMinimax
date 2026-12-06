@@ -347,7 +347,8 @@ class _CoreTools implements ToolModule {
         // ── Weather ──
         ToolDefinition(
           name: 'getWeather',
-          description: '查询指定城市当前天气或未来天气预报。返回温度、天气状况、湿度、风力风向、体感温度。',
+          description: '查询指定城市当前天气或未来天气预报。返回温度、天气状况、湿度、风力风向、体感温度。'
+              '不传 city 时自动使用设备定位（GPS，失败回落 IP），用户没提城市就直接查，不要反问地址。',
           category: ToolCategory.search,
           baseRisk: 0.02,
           tags: ['network'],
@@ -356,14 +357,14 @@ class _CoreTools implements ToolModule {
             'properties': {
               'city': {
                 'type': 'string',
-                'description': '城市名，如"北京"、"上海"、"杭州"。支持区县级城市',
+                'description': '城市名，如"北京"、"上海"、"杭州"。支持区县级城市；可选，不传时自动定位当前城市',
               },
               'forecastDays': {
                 'type': 'integer',
                 'description': '预报天数，1=今天，3=今明后三天（默认），7=七天',
               },
             },
-            'required': ['city'],
+            'required': [],
           },
         ),
 
